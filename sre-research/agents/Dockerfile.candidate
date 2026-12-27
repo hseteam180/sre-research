@@ -1,0 +1,7 @@
+FROM ghcr.io/sregym/agent-base:sha-a4c6bf32ea763712d100bfe3d107ff097c5dc014@sha256:9df755b042158a94896701c44028bd145aabefb9355784901b1bab7e7b445ef2
+COPY clients/mini_sre/ /opt/sregym/clients/mini_sre/
+COPY clients/harness/ /opt/sregym/clients/harness/
+COPY clients/codex/ /opt/sregym/clients/codex/
+COPY clients/yandex_sre/ /opt/sregym/clients/yandex_sre/
+COPY kubectl /usr/local/bin/kubectl
+RUN touch /opt/sregym/.yandex-sre-worker

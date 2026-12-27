@@ -1,0 +1,14 @@
+  - name: yandex_sre
+    kickoff_command: python3 /opt/sregym/clients/yandex_sre/driver.py
+    kickoff_workdir: .
+    container_isolation: true
+    kickoff_env:
+      MINI_SRE_HARD_CAP: "8"
+      MINI_SRE_WRAP_UP_CALLS: "2"
+      MINI_SRE_DIAGNOSIS_SHARE: "0.55"
+      MINI_SRE_RETRY_WAIT_S: "2"
+      YC_SRE_MAX_OUTPUT_TOKENS: "4096"
+      YC_SRE_MAX_MODEL_CALLS: "32"
+      YC_SRE_TOKEN_BUDGET: "120000"
+      YC_SRE_CONTEXT_CHARS: "24000"
+      YC_SRE_REQUEST_TIMEOUT: "120"

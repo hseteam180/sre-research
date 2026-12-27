@@ -1,0 +1,20 @@
+[Unit]
+Description=SRE Research R1 worker
+After=network-online.target
+ConditionPathExists=%h/.local/share/sre-research/releases/r1/verified
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/sre-research/releases/r1/app
+EnvironmentFile=%h/.local/share/sre-research/secure/worker.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=RESEARCH_HOME=%h/.local/share/sre-research/private
+Environment=RESEARCH_LEGACY_LOCK=%h/.local/share/sre-research/data/studio.lock
+ExecStart=%h/.local/share/sre-research/releases/r1/.venv/bin/python -B worker.py
+UMask=0077
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

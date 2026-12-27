@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="Исследование SRE-агентов: результаты проверок, диагностика и исправление сбоев.">
+  <title>SRE Research — результаты проверок</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<header class="topbar"><div class="container topbar-inner"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">S</span>SRE Research</a><span class="project-label">Исследовательский проект</span></div></header>
+<main class="container">
+  <div class="hero"><div><div class="eyebrow">Проверки SRE-агентов</div><h1>Результаты экспериментов</h1><p class="subtitle">Диагностика, исправление и длительности этапов</p></div><div class="hero-actions"><button id="refresh" type="button">Обновить</button><a id="download" class="button primary" href="/api/results.csv">Скачать CSV</a></div></div>
+  <noscript><div class="notice error">Для просмотра результатов включите JavaScript. Исходный CSV доступен по кнопке скачивания.</div></noscript>
+  <div id="error" class="notice error" role="alert" hidden></div>
+  <section class="dataset-bar" aria-label="Набор результатов"><div class="dataset-control"><label for="dataset">Набор результатов</label><select id="dataset" disabled><option>Загрузка…</option></select></div><div class="dataset-meta"><span id="sourceTime">Читаем данные с сервера…</span><label class="auto"><input type="checkbox" id="autoRefresh" checked> Обновлять каждые 30 с</label></div></section>
+  <div id="newRun" class="notice newer" hidden><span id="newRunText"></span><a class="button" id="openNew">Открыть запуск</a></div>
+  <section id="progressPanel" class="panel progress-panel" hidden aria-labelledby="progressTitle">
+    <div class="progress-header">
+      <h2 id="progressTitle"></h2>
+      <span class="badge" id="progressState"></span>
+    </div>
+    <div class="progress-meter">
+      <progress id="progressBar" aria-label="Получено результатов"></progress>
+      <strong id="progressCount"></strong>
+    </div>
+    <div class="progress-step" role="status"><strong id="progressStage"></strong><code id="progressProblem"></code></div>
+    <p id="progressNote"></p>
+  </section>
+  <div id="content" hidden>
+    <section class="metrics" aria-label="Сводка выбранного набора"><div class="metric"><span>Проверок</span><strong id="total">—</strong><small id="completeCount"></small></div><div class="metric"><span>Успех диагностики</span><strong id="diagnosisCount">—</strong><small id="diagnosisNote"></small></div><div class="metric"><span>Успех исправления</span><strong id="mitigationCount">—</strong><small id="mitigationNote"></small></div><div class="metric"><span>Не завершено</span><strong id="incompleteCount">—</strong><small id="incompleteNote"></small></div></section>
+    <section class="panel"><div class="panel-head"><div><h2>Проверки</h2><p>Выберите строку, чтобы открыть подробности</p></div><span class="count" id="resultCount" role="status" aria-live="polite"></span></div><div class="toolbar"><label class="search"><span class="sr-only">Поиск по результатам</span><input type="search" id="search" placeholder="Найти сценарий или значение…"></label><label><span class="sr-only">Статус проверки</span><select id="statusFilter"><option value="">Все статусы</option><option value="complete">Завершён</option><option value="incomplete">Незавершён</option><option value="deploy_failed">Ошибка развёртывания</option><option value="unknown">Статус не указан</option></select></label></div><div class="table-scroll"><table class="runs"><caption class="sr-only">Результаты проверок</caption><thead><tr><th scope="col">Сценарий</th><th scope="col">Попытка</th><th scope="col">Прогон</th><th scope="col">Диагностика</th><th scope="col">Исправление</th><th scope="col">TTL, с</th><th scope="col">TTM, с</th><th scope="col"><span class="sr-only">Подробности</span></th></tr></thead><tbody id="runs"></tbody></table></div><div id="noResults" class="empty" hidden>По вашему запросу ничего не найдено.</div></section>
+    <section id="details" aria-labelledby="detailTitle" hidden>
+      <div class="section-label"><span>ПОДРОБНОСТИ ПРОВЕРКИ</span><button type="button" id="print">Печать / PDF</button></div>
+      <div class="detail-heading"><div><h2 id="detailTitle"></h2><p id="detailMeta" class="subtitle"></p></div><span id="detailStatus"></span></div>
+      <div id="verdict" class="notice"></div>
+      <div class="grid"><article class="panel"><div class="panel-head"><h3>Диагностика</h3></div><div class="panel-body"><dl id="diagnosisMetrics" class="kv"></dl><div id="dimensions"></div><details id="submissionBlock" class="text-detail"><summary>Ответ агента</summary><p id="submission" lang="en"></p></details><details id="reasoningBlock" class="text-detail"><summary>Комментарий judge</summary><p id="reasoning" lang="en"></p></details></div></article><aside class="panel"><div class="panel-head"><h3>Исправление и параметры</h3></div><div class="panel-body"><dl id="parameters" class="kv"></dl></div></aside></div>
+      <section class="panel spaced"><div class="panel-head"><div><h3>Время по этапам</h3><p>Длительности из CSV, в секундах</p></div></div><div class="panel-body"><div id="phases"></div><p class="footnote">Полосы сравнивают длительности и не показывают последовательность или время начала. TTL и TTM сохранены под исходными названиями. Полная точность чисел — в исходных полях.</p></div></section>
+      <section class="panel spaced"><div class="panel-head"><div><h3>Чек-лист диагностики</h3><p id="checklistNote"></p></div><span id="checklistCount" class="count"></span></div><div class="table-scroll"><table class="checklist"><thead><tr><th scope="col">Критерий</th><th scope="col">Ответ</th><th scope="col">Комментарий judge</th><th scope="col">Уверенность</th></tr></thead><tbody id="checklist"></tbody></table></div><p id="noChecklist" class="empty" hidden>В этой записи нет чек-листа диагностики.</p></section>
+      <section class="panel spaced"><div class="panel-head"><div><h3>Все исходные поля</h3><p>Значения сохранены без округления и перевода</p></div><button id="json" type="button">Скачать JSON</button></div><div class="toolbar"><label class="search"><span class="sr-only">Поиск по исходным полям</span><input type="search" id="fieldSearch" placeholder="Найти поле или значение…"></label><span id="fieldCount" class="count" role="status" aria-live="polite"></span></div><div class="table-scroll"><table class="raw"><thead><tr><th scope="col">Поле</th><th scope="col">Значение</th></tr></thead><tbody id="raw"></tbody></table></div><p id="noFields" class="empty" hidden>По вашему запросу ничего не найдено.</p></section>
+    </section>
+  </div>
+  <footer><span>SRE Research · результаты исследовательских прогонов</span><span id="updated" role="status" aria-live="polite"></span></footer>
+</main>
+</body>
+</html>

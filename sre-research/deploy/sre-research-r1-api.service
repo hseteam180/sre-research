@@ -1,0 +1,19 @@
+[Unit]
+Description=SRE Research R1 api
+After=network-online.target
+ConditionPathExists=%h/.local/share/sre-research/releases/r1/verified
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/sre-research/releases/r1/app
+EnvironmentFile=%h/.local/share/sre-research/secure/research.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=RESEARCH_WRITE_GATE=%h/.local/share/sre-research/releases/r1/live
+ExecStart=%h/.local/share/sre-research/releases/r1/.venv/bin/python -B deploy/serve.py
+UMask=0077
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

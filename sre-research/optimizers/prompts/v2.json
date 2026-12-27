@@ -1,0 +1,8 @@
+{
+  "optimization_tag": "prompt",
+  "prompt_version": "v2",
+  "prompt_sha256": "d0544761f124590997ae273ecfb4490af0d86c2c13ebfda476f083d9c7096555",
+  "base_version": "v1",
+  "base_sha256": "97f757b33af90ae7b89a8f15cdd4295d139fbc6391ddd56fd0bef0313976748a",
+  "instruction_sha256": "ff50bb7e8df2c10cb166fdafda75fbb88a9e0802d655a29868ad9dafd65a7a73"
+}

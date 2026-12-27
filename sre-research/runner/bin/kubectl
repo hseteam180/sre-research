@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Constrain the upstream MCP port-forward to the private bridge and localhost."""
+import ipaddress
+import os
+import re
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+if "port-forward" in args and any(a in ("0.0.0.0","--address=0.0.0.0","::","--address=::") for a in args):
+    if not (len(args)==7 and args[:2]==["port-forward","svc/mcp-server"]
+            and re.fullmatch(r"[0-9]+:9954",args[2])
+            and args[3:]==["-n","sregym","--address","0.0.0.0"]):
+        sys.exit("Unrecognized wildcard port-forward")
+    gateway=ipaddress.IPv4Address(os.environ["API_BIND_HOST"])
+    if not gateway.is_private or gateway.is_loopback or gateway.is_unspecified:
+        sys.exit("No private Docker bridge")
+    args[-1]="127.0.0.1,"+str(gateway)
+real = str(Path(__file__).resolve().parents[2]/"tools/bin/kubectl")
+os.execv(real,[real,*args])

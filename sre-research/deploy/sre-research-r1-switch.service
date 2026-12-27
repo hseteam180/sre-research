@@ -1,0 +1,12 @@
+[Unit]
+Description=Verify SRE Research history and cut over only after all legacy jobs finish
+After=network-online.target
+ConditionPathExists=!%h/.local/share/sre-research/releases/r1/live
+ConditionPathExists=!%h/.local/share/sre-research/releases/r1/blocked
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/sre-research/releases/r1/app
+ExecStart=%h/.local/share/sre-research/releases/r1/.venv/bin/python -B deploy/switch.py
+UMask=0077
+TimeoutStartSec=20min

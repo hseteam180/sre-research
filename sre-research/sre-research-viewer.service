@@ -1,0 +1,27 @@
+[Unit]
+Description=SRE Research results HTTP viewer
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/sre-research-viewer
+ExecStart=/usr/bin/python3 /opt/sre-research-viewer/server.py --results-root /opt/sregym/results --host 0.0.0.0 --port 8080
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadOnlyPaths=/opt/sregym/results
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

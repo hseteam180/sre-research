@@ -1,0 +1,16 @@
+[Unit]
+Description=SRE Research - FastAPI on private Unix socket
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/sre-research/app/sre-research-viewer
+EnvironmentFile=%h/.local/share/sre-research/app/sre-research-viewer/.env
+ExecStart=%h/.local/share/sre-research/app/sre-research-viewer/.venv/bin/python -B -m uvicorn studio:create_app --factory --uds %h/.local/share/sre-research/data/studio.sock --no-access-log
+UMask=0077
+Restart=on-failure
+RestartSec=8
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

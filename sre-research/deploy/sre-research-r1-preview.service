@@ -1,0 +1,20 @@
+[Unit]
+Description=SRE Research R1 preview
+After=network-online.target
+ConditionPathExists=!%h/.local/share/sre-research/releases/r1/live
+
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/sre-research/releases/r1/app
+EnvironmentFile=%h/.local/share/sre-research/secure/preview.env
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=RESEARCH_PREVIEW=1
+ExecStart=%h/.local/share/sre-research/releases/r1/.venv/bin/python -B deploy/serve.py
+UMask=0077
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

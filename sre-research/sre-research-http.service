@@ -1,0 +1,22 @@
+[Unit]
+Description=SRE Research HTTP forwarding to the results viewer
+Requires=sre-research-http.socket
+Wants=sre-research-viewer.service
+After=sre-research-http.socket sre-research-viewer.service
+
+[Service]
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=5min 127.0.0.1:8080
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+UMask=0077
