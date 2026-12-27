@@ -115,6 +115,67 @@ class ApiTests(unittest.TestCase):
         self.assertNotIn("raw-private", result.text)
         self.assertEqual(c.get("/archives/missing/attempts").status_code, 404)
 
+    def test_http_history_permissions_and_preservation(self):
+        c = self.client
+        self.assertEqual(c.get("/stats").status_code, 401)
+        self.assertEqual(c.delete("/history").status_code, 401)
+        self.login()
+        self.assertEqual(c.delete("/history").status_code, 403)
+        self.assertEqual(self.launch().status_code, 201)
+        self.worker.tick()
+        before = c.get("/experiments/1").json()
+        metrics = c.get("/experiments/1/metrics").json()
+        attempts = c.get("/experiments/1/attempts").json()
+        self.assertTrue(metrics["is_final"])
+        self.assertTrue(attempts)
+        config = Config(str(Path(__file__).with_name("alembic.ini")))
+        with patch.dict(os.environ, DATABASE_URL=str(self.db.engine.url)):
+            command.downgrade(config, "0002")
+            command.upgrade(config, "head")
+        self.assertEqual(before["id"], 1)
+        self.login("admin")
+        with patch.dict(os.environ, RESEARCH_PREVIEW="1"):
+            self.assertEqual(c.delete("/history").status_code, 403)
+        self.assertEqual(c.delete("/history", headers={"Origin": "https://outside"}).status_code, 403)
+        count = c.get("/stats").json()["total_requests"]
+        self.assertGreater(count, 0)
+        self.assertEqual(c.delete("/history").json(), {"deleted": count})
+        self.assertEqual(c.delete("/history").json(), {"deleted": 0})
+        self.assertEqual(c.get("/experiments/1").json(), before)
+        self.assertEqual(c.get("/experiments/1/metrics").json(), metrics)
+        self.assertEqual(c.get("/experiments/1/attempts").json(), attempts)
+
+    def test_http_quantiles(self):
+        from http_history import record, summary
+
+        for elapsed in (0.0, 100.0):
+            record(self.db, "GET", "/info", 200, elapsed)
+        with self.db.session(False) as db:
+            self.assertEqual(
+                summary(db).model_dump()["response_time_ms"],
+                {"mean": 50, "p50": 50, "p90": 90, "p95": 95, "p99": 99},
+            )
+
+    def test_http_stats(self):
+        self.login("admin")
+        c = self.client
+        c.delete("/history")
+        self.assertIsNone(c.get("/stats").json()["response_time_ms"])
+        c.get("/info?ignored=secret")
+        single = c.get("/stats").json()["response_time_ms"]
+        self.assertEqual(single["mean"], single["p99"])
+        c.get("/experiments/987654")
+        stats = c.get("/stats").json()
+        self.assertEqual(stats["total_requests"], 2)
+        self.assertEqual(stats["failed_requests"], 1)
+        self.assertEqual(stats["successful_requests"], 1)
+        self.assertEqual(stats["requests_by_status"], {"200": 1, "404": 1})
+        self.assertEqual(stats["requests_by_route"], {"GET /info": 1, "GET /experiments/{id}": 1})
+        times = stats["response_time_ms"]
+        values = [times[q] for q in ("p50", "p90", "p95", "p99")]
+        self.assertEqual(values, sorted(values))
+        self.assertGreaterEqual(values[0], 0)
+
     def test_database_outage(self):
         with patch.object(self.db, "session", side_effect=OperationalError("select", {}, Exception())):
             response = self.client.get("/health")

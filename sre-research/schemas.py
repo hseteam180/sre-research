@@ -368,3 +368,24 @@ class ForwardResult(BaseModel):
     version_id: int
     response: str
     tokens: int | None
+
+
+class Latency(BaseModel):
+    mean: float
+    p50: float
+    p90: float
+    p95: float
+    p99: float
+
+
+class HttpStats(BaseModel):
+    total_requests: int
+    successful_requests: int
+    failed_requests: int
+    requests_by_status: dict[int, int]
+    requests_by_route: dict[str, int]
+    response_time_ms: Latency | None
+
+
+class HistoryDeleted(BaseModel):
+    deleted: int

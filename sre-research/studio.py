@@ -2,20 +2,26 @@
 
 import logging
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Annotated
+from time import perf_counter
+from typing import Annotated, Any
 
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from fastapi import FastAPI, Header, Query, Request, Response
+from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.responses import FileResponse, JSONResponse
+from pydantic import TypeAdapter
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import configuration
+import http_history
 import inference
 import research
 import schemas as s
@@ -39,7 +45,7 @@ Key = Annotated[
 READ = require("viewer")
 WRITE = require("researcher")
 ADMIN = require("admin")
-ERRORS = {
+ERRORS: dict[int | str, dict[str, Any]] = {
     code: {"model": s.ErrorResponse, "description": message}
     for code, message in (
         (400, "Недопустимая операция"),
@@ -60,7 +66,7 @@ def error(code, message, issues=None):
     )
 
 
-def create_app(database=None, secret=None):
+def create_app(database: Database | None = None, secret: str | None = None) -> FastAPI:
     database = database or Database()
     workspace = Workspace(database)
     head = ScriptDirectory.from_config(Config(str(WEB.parent / "alembic.ini"))).get_current_head()
@@ -81,7 +87,7 @@ def create_app(database=None, secret=None):
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
-        if request.method == "POST":
+        if request.method in {"POST", "DELETE"}:
             gate = os.getenv("RESEARCH_WRITE_GATE")
             if (
                 os.getenv("RESEARCH_PREVIEW") == "1" or (gate and not Path(gate).is_file())
@@ -110,6 +116,40 @@ def create_app(database=None, secret=None):
                 "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'"
             )
         return response
+
+    @app.middleware("http")
+    async def measure(request: Request, call_next):
+        if request.url.path.rstrip("/") in {"/history", "/stats", "/health", "/healthz"}:
+            return await call_next(request)
+        start = perf_counter()
+        status = 500
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            elapsed = (perf_counter() - start) * 1000
+            route = getattr(request.scope.get("route"), "path", "<unknown>")
+            await run_in_threadpool(http_history.record, database, request.method, route, status, elapsed)
+
+    def read_session() -> Iterator[Session]:
+        with database.session(False) as db:
+            yield db
+
+    def write_session() -> Iterator[Session]:
+        with database.session() as db:
+            yield db
+
+    ReadSession = Annotated[Session, Depends(read_session, scope="function")]
+    write_db = Depends(write_session, scope="function")
+
+    @app.get("/stats", tags=["Сервис"])
+    def stats(db: ReadSession, user: User = READ) -> s.HttpStats:
+        return http_history.summary(db)
+
+    @app.delete("/history", tags=["Сервис"], summary="Очистить только журнал HTTP-вызовов")
+    def clear_history(user: User = ADMIN, db: Session = write_db) -> s.HistoryDeleted:
+        return http_history.clear(db)
 
     @app.exception_handler(Problem)
     async def handled(request, exc):
@@ -141,9 +181,8 @@ def create_app(database=None, secret=None):
         return FileResponse(WEB / "index.html")
 
     @app.get("/info", tags=["Сервис"], summary="Задача исследования и модель")
-    def info() -> s.ServiceInfo:
-        with database.session(False) as db:
-            model = configuration.current(db)["values"]["agent_model"]
+    def info(db: ReadSession) -> s.ServiceInfo:
+        model = configuration.current(db)["values"]["agent_model"]
         return s.ServiceInfo(
             service="SRE Research",
             model=model,
@@ -185,62 +224,53 @@ def create_app(database=None, secret=None):
         return workspace.state()
 
     @app.get("/agents", tags=["Агенты"])
-    def agents(user: User = READ) -> list[s.Agent]:
-        with database.session(False) as db:
-            return all_rows(db, "agents")
+    def agents(db: ReadSession, user: User = READ) -> list[s.Agent]:
+        return all_rows(db, "agents")
 
     @app.post("/agents", tags=["Агенты"], status_code=201, summary="Создать агента и версию v0")
     def add_agent(body: s.NewAgent, user: User = WRITE) -> s.Agent:
         return workspace.action("agents", body.model_dump())
 
     @app.get("/agents/{id}/versions", tags=["Агенты"])
-    def versions(id: int, user: User = READ) -> list[s.Version]:
-        with database.session(False) as db:
-            one(db, "agents", id)
+    def versions(db: ReadSession, id: int, user: User = READ) -> list[s.Version]:
+        one(db, "agents", id)
         return [v for v in workspace.state()["versions"] if v["agent"] == id]
 
     @app.get("/versions/{id}", tags=["Агенты"])
-    def version(id: int, user: User = READ) -> s.Version:
-        with database.session(False) as db:
-            return one(db, "versions", id)
+    def version(db: ReadSession, id: int, user: User = READ) -> s.Version:
+        return one(db, "versions", id)
 
     @app.post("/versions", tags=["Агенты"], status_code=201, summary="Создать версию на основе родительской")
     def add_version(body: s.NewVersion, user: User = WRITE) -> s.Version:
         return workspace.action("versions", body.model_dump())
 
     @app.get("/archives/{key}/attempts", tags=["Исследование"], summary="Оценки из архивного каталога")
-    def archive_items(key: str, user: User = READ) -> list[s.Attempt]:
-        with database.session(False) as db:
-            row = db.get(Archive, key)
-            if row is None:
-                raise Problem("Архив не найден", 404)
-            return (
-                one(db, "runs", row.experiment)["items"] if row.experiment else row.content.get("items", [])
-            )
+    def archive_items(db: ReadSession, key: str, user: User = READ) -> list[s.Attempt]:
+        row = db.get(Archive, key)
+        if row is None:
+            raise Problem("Архив не найден", 404)
+        items = one(db, "runs", row.experiment)["items"] if row.experiment else row.content.get("items", [])
+        return TypeAdapter(list[s.Attempt]).validate_python(items)
 
     @app.get("/settings", tags=["Настройки"])
-    def settings(user: User = READ):
-        with database.session(False) as db:
-            return configuration.current(db)
+    def settings(db: ReadSession, user: User = READ):
+        return configuration.current(db)
 
     @app.post("/settings", tags=["Настройки"])
-    def save_settings(body: configuration.EditSettings, user: User = ADMIN):
-        with database.session() as db:
-            return configuration.update(db, body, now())
+    def save_settings(body: configuration.EditSettings, user: User = ADMIN, db: Session = write_db):
+        return configuration.update(db, body, now())
 
     @app.get("/stands", tags=["Настройки"])
-    def stands(user: User = READ) -> list[s.Stand]:
-        with database.session(False) as db:
-            return all_rows(db, "stands")
+    def stands(db: ReadSession, user: User = READ) -> list[s.Stand]:
+        return all_rows(db, "stands")
 
     @app.post("/stands", tags=["Настройки"], summary="Сохранить настройки зарегистрированного стенда")
     def edit_stand(body: s.StandInput, user: User = ADMIN) -> s.Stand:
         return workspace.action("stands", body.model_dump())
 
     @app.get("/optimizer-templates", tags=["Настройки"])
-    def templates(user: User = READ) -> list[s.Template]:
-        with database.session(False) as db:
-            return all_rows(db, "templates")
+    def templates(db: ReadSession, user: User = READ) -> list[s.Template]:
+        return all_rows(db, "templates")
 
     @app.post("/optimizer-templates", tags=["Настройки"], status_code=201)
     def edit_template(body: s.TemplateInput, user: User = ADMIN) -> s.Template:
@@ -248,6 +278,7 @@ def create_app(database=None, secret=None):
 
     @app.get("/experiments", tags=["Исследование"], summary="Прогоны, планы, версии наборов и результаты")
     def experiments(
+        db: ReadSession,
         agent_id: int | None = None,
         version_id: int | None = None,
         stand_id: int | None = None,
@@ -259,24 +290,22 @@ def create_app(database=None, secret=None):
         offset: int = Query(0, ge=0),
         user: User = READ,
     ) -> s.ExperimentPage:
-        with database.session(False) as db:
-            return research.experiments(
-                db,
-                limit,
-                offset,
-                agent=agent_id,
-                version=version_id,
-                stand=stand_id,
-                target=target,
-                dataset_version=dataset_version,
-                purpose=purpose,
-                state=status,
-            )
+        return research.experiments(
+            db,
+            limit,
+            offset,
+            agent=agent_id,
+            version=version_id,
+            stand=stand_id,
+            target=target,
+            dataset_version=dataset_version,
+            purpose=purpose,
+            state=status,
+        )
 
     @app.get("/experiments/{id}", tags=["Исследование"])
-    def experiment(id: int, user: User = READ) -> s.Experiment:
-        with database.session(False) as db:
-            return research.describe(db, one(db, "runs", id))
+    def experiment(db: ReadSession, id: int, user: User = READ) -> s.Experiment:
+        return research.describe(db, one(db, "runs", id))
 
     @app.get("/experiments/{id}/attempts", tags=["Исследование"])
     def attempts(id: int, problem: str | None = None, user: User = READ) -> list[s.Attempt]:
@@ -288,26 +317,27 @@ def create_app(database=None, secret=None):
 
     @app.get("/models/compare", tags=["Исследование"], summary="Сравнить прогоны с первым в списке")
     def compare(
+        db: ReadSession,
         experiment_ids: Annotated[list[int], Query(min_length=2, max_length=20)],
         strict: bool = True,
         user: User = READ,
     ) -> s.Comparison:
         """Повторите experiment_ids для каждого прогона. При strict=false несовместимые прогоны
         показаны рядом без вычисления разности. Пропущенный расход не приравнивается к нулю."""
-        with database.session(False) as db:
-            return research.compare(db, experiment_ids, strict)
+        return research.compare(db, experiment_ids, strict)
 
     @app.post("/experiments", tags=["Запуск"], status_code=201, summary="Подтвердить реальный запуск SREGym")
-    def launch(body: s.ExperimentCreate, response: Response, key: Key, user: User = WRITE) -> s.Experiment:
+    def launch(
+        db: ReadSession, body: s.ExperimentCreate, response: Response, key: Key, user: User = WRITE
+    ) -> s.Experiment:
         """Один цикл создаёт один прогон. Для автоматической серии закрепите template_id.
         Повтор того же Idempotency-Key возвращает исходный прогон без повторного запуска."""
         plan = body.model_dump(exclude={"version_id", "stand_id", "template_id"})
         plan.update(version=body.version_id, stand=body.stand_id, template=body.template_id)
         job = workspace.action("launch", plan, owner=user.id, request_key=key)
-        with database.session(False) as db:
-            first = db.scalar(select(Experiment).filter_by(job=job["id"], cycle=1))
-            response.headers["Location"] = f"/experiments/{first.id}"
-            return research.describe(db, one(db, "runs", first.id))
+        first = db.scalars(select(Experiment).filter_by(job=job["id"], cycle=1)).one()
+        response.headers["Location"] = f"/experiments/{first.id}"
+        return research.describe(db, one(db, "runs", first.id))
 
     @app.post(
         "/optimizations", tags=["Запуск"], status_code=201, summary="Создать кандидата по выбранным трейсам"
@@ -324,14 +354,12 @@ def create_app(database=None, secret=None):
         return workspace.action("optimize", request, owner=user.id, request_key=key)
 
     @app.get("/jobs", tags=["Задания"])
-    def jobs(user: User = READ) -> list[s.Job]:
-        with database.session(False) as db:
-            return all_rows(db, "jobs")
+    def jobs(db: ReadSession, user: User = READ) -> list[s.Job]:
+        return all_rows(db, "jobs")
 
     @app.get("/jobs/{id}", tags=["Задания"])
-    def job(id: int, user: User = READ) -> s.Job:
-        with database.session(False) as db:
-            return one(db, "jobs", id)
+    def job(db: ReadSession, id: int, user: User = READ) -> s.Job:
+        return one(db, "jobs", id)
 
     @app.post("/jobs/{id}/stop", tags=["Задания"], summary="Остановить серию после текущей операции")
     def stop(id: int, user: User = WRITE) -> s.Job:

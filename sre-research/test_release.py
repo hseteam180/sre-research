@@ -4,9 +4,11 @@ import io
 import json
 import os
 import sqlite3
+import stat
 import tarfile
 import tempfile
 import unittest
+from contextlib import closing
 from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -102,7 +104,21 @@ class ReleaseTests(unittest.TestCase):
         row = store_run(self.w.home, source)
         self.assertIsNone(row.content["summary"])
         self.assertEqual((verified(self.w.home, row) / "incomplete").read_bytes(), b"unfinished")
-        (source / "linked").symlink_to(self.root / "research.db")
+        link = source / "linked"
+        try:
+            link.symlink_to(self.root / "research.db")
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            link.touch()
+            original = Path.lstat
+
+            def metadata(path):
+                if path == link:
+                    return os.stat_result((stat.S_IFLNK,) + (0,) * 9)
+                return original(path)
+
+            self.enterContext(patch.object(Path, "lstat", metadata))
         with self.assertRaises(ValueError):
             store_run(self.w.home, source)
 
@@ -131,6 +147,11 @@ class ReleaseTests(unittest.TestCase):
 
         f = self.root / "profile"
         f.touch(mode=0o600)
+        if os.name == "nt":
+            self.enterContext(patch("os.getuid", return_value=0, create=True))
+            self.enterContext(
+                patch.object(Path, "lstat", return_value=os.stat_result((stat.S_IFREG | 0o600,) + (0,) * 9))
+            )
         profile = Settings().model_dump()
         values = dict(PROJECT="sandbox", BASE_URL="https://ai.api.cloud.yandex.net/v1", API_KEY="fixture")
         with (
@@ -190,7 +211,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_migration_only_after_idle_under_transaction_lock(self):
         path = self.root / "source.db"
-        with sqlite3.connect(path) as old:
+        with closing(sqlite3.connect(path)) as old:
             old.execute("CREATE TABLE jobs (data TEXT)")
             old.execute("CREATE TABLE runs (data TEXT)")
             for state in ("queued", "building", "running", "optimizing"):
@@ -201,7 +222,10 @@ class ReleaseTests(unittest.TestCase):
                 old.commit()
 
             def check_lock():
-                with sqlite3.connect(path, timeout=0) as writer, self.assertRaises(sqlite3.OperationalError):
+                with (
+                    closing(sqlite3.connect(path, timeout=0)) as writer,
+                    self.assertRaises(sqlite3.OperationalError),
+                ):
                     writer.execute("BEGIN IMMEDIATE")
 
             self.assertTrue(freeze(path, check_lock))

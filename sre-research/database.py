@@ -321,3 +321,13 @@ def save(db, table, data):
     db.flush()
     data["id"] = row.id
     return data
+
+
+class HttpCall(Base):
+    __tablename__ = "http_calls"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    method: Mapped[str]
+    route: Mapped[str]
+    status: Mapped[int]
+    elapsed_ms: Mapped[float]

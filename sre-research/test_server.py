@@ -41,7 +41,9 @@ class ProgressTests(unittest.TestCase):
         self.assertTrue(public["partial"])
         self.assertEqual(public["total"], 17)
         self.assertNotIn("files", public)
-        self.assertEqual(self.snapshot(), ([], [], {"problem": "first", "attempt": "1", "stage": "Исправление сбоя"}))
+        self.assertEqual(
+            self.snapshot(), ([], [], {"problem": "first", "attempt": "1", "stage": "Исправление сбоя"})
+        )
 
     def test_cumulative_publication_and_final_handoff(self):
         self.phase("first")
@@ -70,9 +72,24 @@ class ProgressTests(unittest.TestCase):
         os.utime(f, (100, 100))
         (f.parent / "console.log").write_text("private")
         (f.parent / "other.csv").write_text("unrelated")
-        (f.parent / "phases_attempt2.jsonl").symlink_to(f)
-        (self.base / "linked").symlink_to(f.parent, target_is_directory=True)
-        (self.root / "0101_1001").symlink_to(self.folder, target_is_directory=True)
+        links = {
+            f.parent / "phases_attempt2.jsonl": f,
+            self.base / "linked": f.parent,
+            self.root / "0101_1001": self.folder,
+        }
+        try:
+            for link, target in links.items():
+                link.symlink_to(target, target_is_directory=target.is_dir())
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            for link, target in links.items():
+                if target.is_dir():
+                    link.mkdir()
+                else:
+                    link.write_bytes(target.read_bytes())
+            original = Path.is_symlink
+            self.enterContext(patch.object(Path, "is_symlink", lambda path: path in links or original(path)))
         self.assertEqual(server.find_datasets(self.root), [])
         self.phase("first", "unknown_private_field")
         self.assertNotIn("private", str(self.snapshot()))

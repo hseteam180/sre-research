@@ -1,6 +1,5 @@
 """One-shot cutover. No writes or restarts during a committed series, no automatic retry after a failed migration."""
 
-import fcntl
 import json
 import os
 import shutil
@@ -11,13 +10,14 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-APP = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(APP))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from adapters.sregym import SREGym
 from providers.yandex import available
 from runner.service import PIN
 from storage.archive import hashes
 from workspace import ACTIVE
+
+APP = Path(__file__).resolve().parents[1]
 
 HOME = Path.home()
 R = HOME / ".local/share/sre-research"
@@ -193,6 +193,8 @@ def migration(folder):
 
 
 def switch():
+    import fcntl
+
     if LIVE.exists() or READY.exists() or BLOCKED.exists():
         return
     if not idle(DB):
@@ -233,6 +235,8 @@ def switch():
 
 
 if __name__ == "__main__":
+    import fcntl
+
     os.umask(0o077)
     with (V / "migration.lock").open("a") as f:
         fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)

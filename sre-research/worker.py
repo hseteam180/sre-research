@@ -1,7 +1,6 @@
 """Single stand worker. Only this process needs the agent sources, Docker and AI Studio."""
 
 import csv
-import fcntl
 import json
 import logging
 import os
@@ -366,6 +365,8 @@ class ResearchWorker(Workspace):
 
 
 def main():
+    import fcntl
+
     os.umask(0o077)
     data = Path(os.getenv("RESEARCH_HOME", str(Path.home() / ".local/share/sre-research/data")))
     database = Database()

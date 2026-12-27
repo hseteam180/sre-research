@@ -1,4 +1,5 @@
 """Label a prompt experiment around the production driver, outside the agent and grader."""
+
 import argparse
 import csv
 import hashlib
@@ -67,32 +68,58 @@ def main():
     if len(matches) != 1 or (args.version and args.version != matches[0]):
         parser.error("The installed system prompt does not match the selected revision")
     version = matches[0]
-    labels = {"optimization_tag": "prompt", "prompt_version": version,
-              "prompt_sha256": hashlib.sha256(prompt).hexdigest()}
-    experiment = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + version + "-" + uuid.uuid4().hex[:8]
+    labels = {
+        "optimization_tag": "prompt",
+        "prompt_version": version,
+        "prompt_sha256": hashlib.sha256(prompt).hexdigest(),
+    }
+    experiment = (
+        datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + version + "-" + uuid.uuid4().hex[:8]
+    )
     job = ROOT / ".deployment/prompt-experiments" / experiment
     job.mkdir(parents=True)
     flags = ["--problem", args.problem] if args.problem else ["--suite", args.suite]
     command += [*flags, "--n-attempts", str(args.n_attempts)]
-    metadata = {**labels, "experiment": experiment, "benchmark": "linux" if (ROOT / "lab.py").is_file() else "sregym",
-                "problem": args.problem, "suite": args.suite, "attempts": args.n_attempts,
-                "started_utc": now(), "state": "starting"}
+    metadata = {
+        **labels,
+        "experiment": experiment,
+        "benchmark": "linux" if (ROOT / "lab.py").is_file() else "sregym",
+        "problem": args.problem,
+        "suite": args.suite,
+        "attempts": args.n_attempts,
+        "started_utc": now(),
+        "state": "starting",
+    }
     json_file(job / "experiment.json", metadata)
     (job / "system-prompt.txt").write_bytes(prompt)
     print("Experiment:", job, flush=True)
     if metadata["benchmark"] == "sregym":
         image = os.environ.get("SREGYM_AGENT_IMAGE", "sregym-yandex-sre:0.4")
         metadata["image_id"] = subprocess.check_output(
-            ["docker", "image", "inspect", "--format", "{{.Id}}", image], text=True).strip()
-        baked = subprocess.check_output(["docker", "run", "--rm", "--network=none", "--entrypoint",
-                                        "python3", image, str(DRIVER), "--print-system-prompt"])
+            ["docker", "image", "inspect", "--format", "{{.Id}}", image], text=True
+        ).strip()
+        baked = subprocess.check_output(
+            [
+                "docker",
+                "run",
+                "--rm",
+                "--network=none",
+                "--entrypoint",
+                "python3",
+                image,
+                str(DRIVER),
+                "--print-system-prompt",
+            ]
+        )
         if baked != prompt:
             raise SystemExit("Container and host prompt hashes differ")
     results = ROOT / "results"
     before = {p.name for p in results.iterdir() if p.is_dir()}
     log = job / "console.log"
     with log.open("wb") as stream:
-        proc = subprocess.Popen(command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen(
+            command, cwd=ROOT, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT
+        )
         metadata.update(state="running", pid=proc.pid)
         json_file(job / "experiment.json", metadata)
         code = proc.wait()
@@ -110,7 +137,7 @@ def main():
         metadata.update(state="needs_result_link")
         json_file(job / "experiment.json", metadata)
         raise SystemExit("No unique native CSV in this run's log. Preserved the experiment record.")
-    native, = announced
+    (native,) = announced
     metadata.update(state="finished", native_run=native.name)
     label_csv(native / NATIVE_CSV, labels)
     for per_problem in (native / AGENT).glob("*/*_results.csv"):

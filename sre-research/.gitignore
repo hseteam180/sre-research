@@ -32,3 +32,4 @@ optimizers/prompts/v*.txt
 !optimizers/prompts/v1.txt
 !optimizers/prompts/v2.txt
 !optimizers/prompts/v2.json
+.mypy_cache/
