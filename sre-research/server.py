@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Read-only HTTP viewer for SRE research CSV results. Standard library only."""
+
 import argparse
 import ast
 import csv
@@ -68,12 +69,18 @@ def progress_files(folder):
     if folder.is_symlink() or base.is_symlink() or not base.is_dir():
         return
     for problem in base.iterdir():
-        if not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", problem.name) or problem.is_symlink() or not problem.is_dir():
+        if (
+            not re.fullmatch(r"[a-zA-Z0-9_-]{1,160}", problem.name)
+            or problem.is_symlink()
+            or not problem.is_dir()
+        ):
             continue
         csv_name = f"{problem.name}_{AGENT}_results.csv"
         for path in problem.iterdir():
-            if not (path.name in (csv_name, "_running_" + csv_name)
-                    or re.fullmatch(r"phases_attempt[0-9]+\.jsonl", path.name)):
+            if not (
+                path.name in (csv_name, "_running_" + csv_name)
+                or re.fullmatch(r"phases_attempt[0-9]+\.jsonl", path.name)
+            ):
                 continue
             try:
                 if not path.is_symlink() and path.is_file():
@@ -93,9 +100,15 @@ def find_datasets(root):
                 continue
             stat = path.stat()
             name = "root" if candidate.parent == root else candidate.parent.name
-            found.append({"id": name, "modified_at": iso_time(stat.st_mtime),
-                          "modified_ns": stat.st_mtime_ns, "bytes": stat.st_size,
-                          "path": path})
+            found.append(
+                {
+                    "id": name,
+                    "modified_at": iso_time(stat.st_mtime),
+                    "modified_ns": stat.st_mtime_ns,
+                    "bytes": stat.st_size,
+                    "path": path,
+                }
+            )
         except (OSError, ValueError):
             continue
     finished = {item["id"] for item in found}
@@ -118,15 +131,27 @@ def find_datasets(root):
             state = "pending" if age < 2700 else "stale"
         else:
             state = "running" if running else "stopped"
-        found.append({"id": name, "modified_at": iso_time(modified / 1e9), "modified_ns": modified,
-                      "partial": True, "state": state, "total": total, "files": files})
+        found.append(
+            {
+                "id": name,
+                "modified_at": iso_time(modified / 1e9),
+                "modified_ns": modified,
+                "partial": True,
+                "state": state,
+                "total": total,
+                "files": files,
+            }
+        )
     found.sort(key=lambda item: (item["modified_ns"], item["id"]), reverse=True)
     return found
 
 
 def public_dataset(dataset):
-    return {key: dataset[key] for key in ("id", "modified_at", "bytes", "partial", "state", "total")
-            if key in dataset}
+    return {
+        key: dataset[key]
+        for key in ("id", "modified_at", "bytes", "partial", "state", "total")
+        if key in dataset
+    }
 
 
 def read_snapshot(path):
@@ -185,8 +210,11 @@ def partial_snapshot(files):
             if any(row.get("problem_id") == problem and row.get("attempt") == attempt for row in rows):
                 return columns, rows, None
             phase = PHASES.get(str(event.get("phase")), "Выполнение сценария")
-            current = {"problem": problem, "attempt": attempt,
-                       "stage": phase if event["event"] == "start" else "Завершён этап «" + phase + "»"}
+            current = {
+                "problem": problem,
+                "attempt": attempt,
+                "stage": phase if event["event"] == "start" else "Завершён этап «" + phase + "»",
+            }
             break
         break
     return columns, rows, current
@@ -216,7 +244,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
+        )
         if filename:
             self.send_header("Content-Disposition", 'attachment; filename="' + filename + '"')
         self.end_headers()
@@ -224,7 +255,9 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def send_json(self, code, value):
-        self.send_content(code, json.dumps(value, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+        self.send_content(
+            code, json.dumps(value, ensure_ascii=False).encode(), "application/json; charset=utf-8"
+        )
 
     def do_HEAD(self):
         self.do_GET()
@@ -259,16 +292,30 @@ class Handler(BaseHTTPRequestHandler):
                 selected = {**selected, "modified_at": iso_time(stat.st_mtime), "bytes": stat.st_size}
                 if request.path == "/api/results.csv":
                     return self.send_content(200, blob, "text/csv; charset=utf-8", "sre-results.csv")
-            records = [{"index": i + 1, "values": row,
-                        "checklist": structured(row.get("Diagnosis.checklist", ""), list),
-                        "dimensions": structured(row.get("Diagnosis.dimensions", ""), dict),
-                        "mitigation_detail": structured(row.get("Mitigation.detail", ""), dict)}
-                       for i, row in enumerate(rows)]
-            return self.send_json(200, {"dataset": public_dataset(selected), "columns": columns,
-                                        "records": records, "current": current,
-                                        "served_at": iso_time(datetime.now().timestamp())})
+            records = [
+                {
+                    "index": i + 1,
+                    "values": row,
+                    "checklist": structured(row.get("Diagnosis.checklist", ""), list),
+                    "dimensions": structured(row.get("Diagnosis.dimensions", ""), dict),
+                    "mitigation_detail": structured(row.get("Mitigation.detail", ""), dict),
+                }
+                for i, row in enumerate(rows)
+            ]
+            return self.send_json(
+                200,
+                {
+                    "dataset": public_dataset(selected),
+                    "columns": columns,
+                    "records": records,
+                    "current": current,
+                    "served_at": iso_time(datetime.now().timestamp()),
+                },
+            )
         except (ValueError, UnicodeError, csv.Error):
-            return self.send_json(503, {"error": "CSV пока недоступен или записан не полностью. Повторите обновление."})
+            return self.send_json(
+                503, {"error": "CSV пока недоступен или записан не полностью. Повторите обновление."}
+            )
         except OSError:
             logging.exception("Cannot read report data")
             return self.send_json(503, {"error": "Не удалось прочитать данные на сервере"})

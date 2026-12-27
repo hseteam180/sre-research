@@ -5,10 +5,10 @@ No PostgreSQL, SSH keys, optimization code, user-selected paths or shell command
 
 import ast
 import base64
-import fcntl
 import hashlib
 import ipaddress
 import json
+from typing import TYPE_CHECKING
 import os
 import re
 import signal
@@ -138,7 +138,7 @@ def check_plan(plan):
     checked(type(plan["attempts"]) is int and 1 <= plan["attempts"] <= 5)
     checked(re.fullmatch("sha256:[a-f0-9]{64}", plan["image"]))
     checked(command("docker", "image", "inspect", "-f", "{{.Id}}", plan["image"]) == plan["image"])
-    if __package__:
+    if TYPE_CHECKING or __package__:
         from .contract import parameters
     else:
         from contract import parameters
@@ -216,6 +216,8 @@ def status(work):
 
 
 def dispatch(request):
+    import fcntl
+
     checked(request.get("protocol") == 1)
     op = request["op"]
     checked(op in ("health", "capabilities", "prepare", "run", "status", "collect", "cancel", "cleanup"))

@@ -17,8 +17,7 @@ from dotenv import load_dotenv
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
-APP = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(APP))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from adapters.sregym import SREGym
 from database import Archive, Database, one
@@ -28,6 +27,8 @@ from executor import evidence, optimizer
 from manage import import_workspace
 from storage.archive import NATIVE, archive_history, verified
 from worker import ResearchWorker
+
+APP = Path(__file__).resolve().parents[1]
 
 R = switch.R
 STAND = R / "stand"

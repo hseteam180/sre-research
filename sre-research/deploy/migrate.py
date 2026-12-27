@@ -13,14 +13,15 @@ from alembic.config import Config
 from dotenv import load_dotenv
 from sqlalchemy import func, select
 
-APP = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(APP))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from auth import set_user
 from database import MODELS, Archive, Attempt, Database, Experiment, one
 from manage import IMPORT_ORDER, import_workspace
 from schemas import Snapshot
 from storage.archive import archive_history, verified
 from workspace import Workspace
+
+APP = Path(__file__).resolve().parents[1]
 
 ROOT = Path.home() / ".local/share/sre-research"
 

@@ -1,4 +1,5 @@
 """Create a versioned SRE system prompt from selected development runs."""
+
 import argparse
 import csv
 import hashlib
@@ -38,7 +39,8 @@ OPERATIONS = re.compile(
     r"\b(?:kubectl|get|describe|logs|events|exec|pods?|deploy(?:ment)?s?|"
     r"svc|services?|endpointslices?|networkpolic(?:y|ies)|configmaps?|"
     r"curl|wget|ping|nslookup|dig|nc|port-forward|patch|apply|scale|rollout|"
-    r"delete|edit|run|restart|set|create|replace|submit|status)\b", re.I
+    r"delete|edit|run|restart|set|create|replace|submit|status)\b",
+    re.I,
 )
 
 
@@ -81,18 +83,24 @@ def linux_trace(path, row):
     for line, event in events(path):
         item = {"line": line, "stage": event["stage"], "elapsed_s": event.get("elapsed_s")}
         if "action" in event:
-            item.update(step=event["step"], action=label(event["action"]),
-                        observed=terms(event.get("output")))
+            item.update(
+                step=event["step"], action=label(event["action"]), observed=terms(event.get("output"))
+            )
         elif "submitted_cause" in event:
-            item.update(submit="diagnosis", observation=event["observation"],
-                        submission_cues=terms(event["submitted_cause"].replace("_", " ")))
+            item.update(
+                submit="diagnosis",
+                observation=event["observation"],
+                submission_cues=terms(event["submitted_cause"].replace("_", " ")),
+            )
         elif "graded" in event:
             item.update(graded=event["graded"], reason=label(event.get("reason")))
         else:
             item["event"] = label(event.get("event"))
         timeline.append(item)
-    counts = {key: int(row[key]) if row.get(key) else None
-              for key in ("commands", "model_calls", "input_tokens", "output_tokens", "total_tokens")}
+    counts = {
+        key: int(row[key]) if row.get(key) else None
+        for key in ("commands", "model_calls", "input_tokens", "output_tokens", "total_tokens")
+    }
     return timeline, counts
 
 
@@ -108,10 +116,15 @@ def cluster_trace(folder, base_hash):
             call = int(event["call"])
             counts["logical_calls"] += 1
             step = folder / "steps" / f"step_{call:02d}"
-            item.update(call=call, history=event.get("messages"), n_actions=event.get("n_actions"),
-                        error=label(event.get("error")), latency_s=event.get("latency_s"),
-                        intent=terms((event.get("content") or "").partition("```")[0]),
-                        tokens=(event.get("usage") or {}).get("total_tokens"))
+            item.update(
+                call=call,
+                history=event.get("messages"),
+                n_actions=event.get("n_actions"),
+                error=label(event.get("error")),
+                latency_s=event.get("latency_s"),
+                intent=terms((event.get("content") or "").partition("```")[0]),
+                tokens=(event.get("usage") or {}).get("total_tokens"),
+            )
             if (step / "request.json").is_file():
                 messages = read_json(step / "request.json")["messages"]
                 systems = [m["content"] for m in messages if m["role"] == "system"]
@@ -143,11 +156,15 @@ def cluster_trace(folder, base_hash):
             streams = [event.get(name) or {} for name in ("stdout", "stderr")]
             # A disposable test pod created with --restart=Never is not a service restart.
             operation = re.sub(r"--restart(?:=|\s+)\S+", "", command)
-            item.update(index=event["index"], exit_code=event["exit_code"],
-                        timed_out=event.get("timed_out"), duration_s=event.get("duration_s"),
-                        cues=terms(operation, OPERATIONS),
-                        observed=terms("\n".join(s.get("text", "") for s in streams)),
-                        truncated=any(s.get("stored_truncated") for s in streams))
+            item.update(
+                index=event["index"],
+                exit_code=event["exit_code"],
+                timed_out=event.get("timed_out"),
+                duration_s=event.get("duration_s"),
+                cues=terms(operation, OPERATIONS),
+                observed=terms("\n".join(s.get("text", "") for s in streams)),
+                truncated=any(s.get("stored_truncated") for s in streams),
+            )
             if "/submit" in command:
                 # The submitted diagnosis may itself quote shell commands.
                 item["cues"] = ["submit"]
@@ -205,8 +222,15 @@ def read_run(run, version, base_hash):
         }
         if row.get("Diagnosis.accuracy"):
             result["accuracy"] = float(row["Diagnosis.accuracy"])
-        yield {"run": run.name, "problem": problem, "attempt": attempt, "benchmark": benchmark,
-               "result": result, "counts": counts, "events": timeline}
+        yield {
+            "run": run.name,
+            "problem": problem,
+            "attempt": attempt,
+            "benchmark": benchmark,
+            "result": result,
+            "counts": counts,
+            "events": timeline,
+        }
 
 
 def collect(runs, evidence_paths, version, base_hash):
@@ -215,8 +239,11 @@ def collect(runs, evidence_paths, version, base_hash):
         traces.extend(read_run(run, version, base_hash))
     for path in evidence_paths:
         packet = json.load(sys.stdin) if str(path) == "-" else read_json(path)
-        if (packet.get("schema") != 1 or packet.get("base_sha256") != base_hash
-                or packet.get("base_version") != version):
+        if (
+            packet.get("schema") != 1
+            or packet.get("base_sha256") != base_hash
+            or packet.get("base_version") != version
+        ):
             raise ValueError(f"{path}: incompatible evidence or base prompt")
         traces.extend(packet["traces"])
     if not traces:
@@ -243,8 +270,12 @@ def check_features(fields):
             pattern = OPERATIONS if key == "cues" else CUES
             if not isinstance(value, list) or not all(pattern.fullmatch(word) for word in value):
                 raise ValueError("Invalid trace features")
-        elif (key not in ("stage", "type", "event", "status", "reason", "error", "submit", "action", "finish")
-              or not isinstance(value, str) or not value or label(value) != value):
+        elif (
+            key not in ("stage", "type", "event", "status", "reason", "error", "submit", "action", "finish")
+            or not isinstance(value, str)
+            or not value
+            or label(value) != value
+        ):
             raise ValueError("Unexpected text in trace features")
 
 
@@ -268,8 +299,9 @@ def model_input(base, packet):
             fields = {k: v for k, v in event.items() if k != "line" and v not in (None, [])}
             item["events"].append({**fields, "ref": ref})
         traces.append(item)
-    payload = json.dumps({"base_prompt": base, "traces": traces}, ensure_ascii=False,
-                         allow_nan=False, separators=(",", ":"))
+    payload = json.dumps(
+        {"base_prompt": base, "traces": traces}, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+    )
     if len(payload) > 180_000:
         raise ValueError("Evidence exceeds 180,000 characters. Select fewer development runs.")
     return payload, refs
@@ -279,9 +311,10 @@ def generate(instruction, payload, model, env_file):
     """Use the same Chat Completions endpoint as the candidate, with a separate instruction."""
     from dotenv import dotenv_values
 
-    config = env_file if isinstance(env_file,dict) else {}
+    config = env_file if isinstance(env_file, dict) else {}
     if config:
         from providers.yandex import resolve
+
         settings = resolve(config)
     else:
         if not env_file.is_file():
@@ -290,16 +323,30 @@ def generate(instruction, payload, model, env_file):
     if not all(settings.get(k) for k in ("API_KEY", "BASE_URL", "PROJECT")):
         raise ValueError("Missing API_KEY, BASE_URL or PROJECT in the AI Studio configuration")
     url = urlsplit(settings["BASE_URL"].strip().rstrip("/"))
-    if (url.scheme != "https" or url.hostname not in ("ai.api.cloud.yandex.net", "llm.api.cloud.yandex.net")
-            or url.port not in (None, 443) or url.username or url.password or url.query or url.fragment):
+    if (
+        url.scheme != "https"
+        or url.hostname not in ("ai.api.cloud.yandex.net", "llm.api.cloud.yandex.net")
+        or url.port not in (None, 443)
+        or url.username
+        or url.password
+        or url.query
+        or url.fragment
+    ):
         raise ValueError("Expected a Yandex Cloud AI Studio HTTPS endpoint")
     path = url.path.removesuffix("/chat/completions") + "/chat/completions"
     messages = [{"role": "system", "content": instruction}, {"role": "user", "content": payload}]
-    body = {"model": f"gpt://{settings['PROJECT']}/{model}", "messages": messages,
-            "temperature": config.get("optimizer_temperature",0.1), "max_tokens": config.get("optimizer_max_tokens",8192)}
-    headers = {"Authorization": "Api-Key " + settings["API_KEY"], "OpenAI-Project": settings["PROJECT"],
-               "Content-Type": "application/json"}
-    conn = http.client.HTTPSConnection(url.hostname, timeout=config.get("optimizer_timeout",180))
+    body = {
+        "model": f"gpt://{settings['PROJECT']}/{model}",
+        "messages": messages,
+        "temperature": config.get("optimizer_temperature", 0.1),
+        "max_tokens": config.get("optimizer_max_tokens", 8192),
+    }
+    headers = {
+        "Authorization": "Api-Key " + settings["API_KEY"],
+        "OpenAI-Project": settings["PROJECT"],
+        "Content-Type": "application/json",
+    }
+    conn = http.client.HTTPSConnection(url.hostname, timeout=config.get("optimizer_timeout", 180))
     try:
         try:
             conn.request("POST", path, body=json.dumps(body).encode(), headers=headers)
@@ -328,12 +375,21 @@ def validate(answer, refs, traces):
     changes = answer["changes"]
     if not prompt or "```" in prompt or len(prompt.split()) > 350:
         raise ValueError("Expected a complete, plain-text prompt of at most 350 words")
-    for term in ("bash", "diagnos", "mitigat", "submit", "read-only", "credential",
-                 "authentication", "network isolation"):
+    for term in (
+        "bash",
+        "diagnos",
+        "mitigat",
+        "submit",
+        "read-only",
+        "credential",
+        "authentication",
+        "network isolation",
+    ):
         if term not in prompt.lower():
             raise ValueError(f"Missing agent requirement: {term}")
-    if any(t["problem"].lower() in prompt.lower() or
-           (len(t["run"]) >= 6 and t["run"] in prompt) for t in traces):
+    if any(
+        t["problem"].lower() in prompt.lower() or (len(t["run"]) >= 6 and t["run"] in prompt) for t in traces
+    ):
         raise ValueError("The generated prompt mentions a training identifier")
     if not isinstance(changes, list) or not 1 <= len(changes) <= 5:
         raise ValueError("Expected one to five evidence-backed changes")
@@ -342,7 +398,9 @@ def validate(answer, refs, traces):
             raise ValueError("Invalid change schema")
         if not isinstance(change["refs"], list) or not change["refs"] or not set(change["refs"]) <= refs:
             raise ValueError("A change cites missing evidence")
-        if not all(isinstance(change[k], str) and change[k].strip() for k in ("observation", "change", "check")):
+        if not all(
+            isinstance(change[k], str) and change[k].strip() for k in ("observation", "change", "check")
+        ):
             raise ValueError("Incomplete change description")
     return (prompt + "\n").encode("utf-8"), changes
 
@@ -367,11 +425,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--base-version", required=True, help="existing version, e.g. v1")
     parser.add_argument("--run", type=Path, action="append", default=[], help="results/<run_id>, repeatable")
-    parser.add_argument("--evidence", type=Path, action="append", default=[],
-                        help="trusted --dry-run JSON, or - for stdin")
+    parser.add_argument(
+        "--evidence", type=Path, action="append", default=[], help="trusted --dry-run JSON, or - for stdin"
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
-    mode.add_argument("--dry-run", action="store_true",
-                      help="export trace features to stdout without calling AI Studio")
+    mode.add_argument(
+        "--dry-run", action="store_true", help="export trace features to stdout without calling AI Studio"
+    )
     mode.add_argument("--new-version", help="new candidate name, e.g. v2")
     parser.add_argument("--prompt-dir", type=Path, default=HERE / "prompts")
     parser.add_argument("--model", default=MODEL)
@@ -400,14 +460,23 @@ def main():
         raise ValueError("The optimizer reproduced an existing prompt")
     sources = {}
     for index, trace in enumerate(packet["traces"], 1):
-        sources[f"T{index}"] = {key: trace[key] for key in
-                                ("benchmark", "run", "problem", "attempt", "result", "counts")}
-    report = {"optimization_tag": "prompt", "prompt_version": version, "prompt_sha256": digest(prompt),
-              "base_version": args.base_version, "base_sha256": digest(base),
-              "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-              "optimizer_model": args.model, "optimizer_usage": usage,
-              "instruction_sha256": digest(instruction.encode()), "input_sha256": digest(payload.encode()),
-              "sources": sources, "changes": changes}
+        sources[f"T{index}"] = {
+            key: trace[key] for key in ("benchmark", "run", "problem", "attempt", "result", "counts")
+        }
+    report = {
+        "optimization_tag": "prompt",
+        "prompt_version": version,
+        "prompt_sha256": digest(prompt),
+        "base_version": args.base_version,
+        "base_sha256": digest(base),
+        "created_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "optimizer_model": args.model,
+        "optimizer_usage": usage,
+        "instruction_sha256": digest(instruction.encode()),
+        "input_sha256": digest(payload.encode()),
+        "sources": sources,
+        "changes": changes,
+    }
     write_version(directory, version, prompt, report)
     print(f"Candidate: {directory / (version + '.txt')}\nReport: {directory / (version + '.json')}")
 

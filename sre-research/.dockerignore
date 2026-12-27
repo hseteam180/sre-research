@@ -5,6 +5,7 @@
 !alembic.ini
 !auth.py
 !database.py
+!http_history.py
 !inference.py
 !manage.py
 !metrics.py
